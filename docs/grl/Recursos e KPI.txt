@@ -1,0 +1,22 @@
+Operador ACME
+
+Resource	R1	DB de registos
+Resource	R2	Servidor de conferências (focus)
+KPI	R3	KPI persistentes
+KPI	R4	KPI não persistentes
+Resource	R5	Estado da sala de equipa (aberta/fechada)
+
+
+Empresa assinante
+
+Resource	R6	Assinatura válida no operador
+
+
+Colaborador
+
+Resource	R7	Terminal com ligação
+
+
+Team Leader
+
+Resource	R8	Pedido de acesso (MESSAGE recebida)
