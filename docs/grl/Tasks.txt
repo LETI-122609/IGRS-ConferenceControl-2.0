@@ -1,0 +1,25 @@
+Operador ACME
+
+Task	T1	Recusar externos (403)
+Task	T2	Expor KPI por gNMI (YANG)
+Task	T3	Guardar KPIs
+
+
+Colaborador
+
+Task	T4	Registar/deregistar
+Task	T5	Rejeitar Registo SIP de domínio diferente de acme.operator
+Task	T6	Verificar PIN (só na variante PIN)
+Task	T7	Verificar Dominio (só na variante Dominio)
+Task	T8	Entrar na sala comum
+Task	T9	Pedir entrada na sala de equipa
+Task	T10	Estabelecer e terminar chamadas de voz (404 para não registado)
+
+
+Team Leader
+
+Task	T11	Abrir a sala de equipa
+Task	T12	Aceitar pedido (#)
+Task	T13	Rejeitar pedido (*)
+
+
