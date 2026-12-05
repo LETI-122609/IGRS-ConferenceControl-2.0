@@ -1,0 +1,82 @@
+Operador ACME
+
+Decomposição
+
+Pai	Tipo	Filhos
+G2	AND	T2, T3
+
+Contribuição
+
+Origem	Destino	Tipo
+G1	S1	+25
+G1	S4	+25
+K1	S1	+25
+S1	S2	+25
+K2	S2	-25 
+G2	G1	+25
+T1	S3	+25
+K3	T1	+25
+R1	S5	-25
+R2	S5	-25
+R3	S5	-25
+S5	S2	+25
+
+Dependência
+
+Pai	Filho
+T2	R4
+G1	R1
+G1	R2
+G1	R3
+
+
+
+
+Empresa assinante
+
+
+Ligação		Origem → Destino	Tipo
+Dependency	G3 → G1	
+Contribution	G3 → S6			-25
+Contribution	G3 → S7			+25
+
+
+
+Colaborador
+
+
+
+Ligação			Origem → Destino
+Contribuição		G4 → S8 (+25)
+Contribuição		G4 → S9 (+25)
+Contribuição		S8 → S7 (+25)
+Dependency		G4 → R5
+Dependency		G4 → R6
+Decomposição AND	G4 – G5
+Decomposição AND	G4 – G6
+Decomposição AND	G4 – G7
+Decomposição AND	G4 – G8
+Decomposição OR		G7 - T6
+Decomposição OR		G7 – T7
+Decomposição AND	G5 – T4
+Decomposição AND	G5 – T5
+Decomposição AND	G6 – T8
+Decomposição AND	G6 – T9
+Decomposição AND	G8 – T10
+Dependency		T9 → T11
+Dependency		T9 → T12
+Dependency		T9 → T13
+Dependency		T9 → R2
+Dependency		T8 → R2
+Dependency		T4 → R3
+Contribuição		G7 → S3 (+75)
+
+
+Team Leader
+Ligação			Origem → Destino
+Decomposição AND	G9 → T11, T12, T13
+Contribuição		G9 → S10 (+25)
+
+
+
+	
