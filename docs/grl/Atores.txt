@@ -1,4 +1,0 @@
-1 - Operador ACME
-2 - Empresa assinante
-3 - Colaborador
-4 - Team Leader
