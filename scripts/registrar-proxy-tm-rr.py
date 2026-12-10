@@ -1,6 +1,21 @@
 import sys
 import os
+import re
 import KSR as KSR
+
+# ---- DoD1: funcoes auxiliares ------------------------------------------
+def reg_expires():
+    """expires do REGISTER (parametro do Contact ou header Expires); None se nao indicado."""
+    m = re.search(r"expires=(\d+)", KSR.hdr.get("Contact") or "", re.I)
+    if m:
+        return int(m.group(1))
+    ex = (KSR.hdr.get("Expires") or "").strip()
+    return int(ex) if ex.isdigit() else None
+
+def is_registered():
+    """True se o AoR do To tem contactos em 'location' (altera o R-URI, o que nao afeta o save)."""
+    KSR.pv.sets("$ru", KSR.pv.get("$tu"))
+    return KSR.registrar.lookup("location") == 1
 
 # Mandatory function - module initiation
 def mod_init():
@@ -27,7 +42,17 @@ class kamailio:
             KSR.info("REGISTER R-URI: " + KSR.pv.get("$ru") + "\n")      # Obtaining values via Pseudo-variables (pv)
             KSR.info("            To: " + KSR.pv.get("$tu") +
                            " Contact: " + KSR.hdr.get("Contact") +"\n")  # Obtaining values via message header fields
-            KSR.registrar.save('location', 0)                            # Calling Kamailio "registrar" module
+
+            # ---- DoD1 ----------------------------------------------------
+            if (KSR.pv.get("$td") != local_domain):                      # dominio do To nao e acme.operador
+                KSR.sl.send_reply(403, "Forbidden")
+                return 1
+            if (reg_expires() == 0 and not is_registered()):             # deregisto de quem nao esta registado
+                KSR.sl.send_reply(404, "Not Found")
+                return 1
+            # ---------------------------------------------------------
+
+            KSR.registrar.save('location', 0)                            # Calling Kamailio "registrar" module (200 OK)
             return 1
 
         # Working as a Redirect server
