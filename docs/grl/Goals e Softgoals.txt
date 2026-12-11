@@ -1,0 +1,34 @@
+Operador ACME
+
+Goal		G1	Oferecer ConferenceControl 2.0 (serviço ativo)
+Goal		G2	Serviço monitorizado (KPI acessíveis por gNMI)
+Softgoal	S1	Aumentar o tráfego de voz em 10%
+Softgoal	S2	Lucros
+Softgoal	S3	Segurança
+Softgoal	S4	Enriquecer o portfólio de serviços
+Softgoal	S5	Reduzir custos
+
+
+Empresa assinante
+
+Goal		G3	Colaboradores com acesso a conferências
+Softgoal	S6	Coesão social
+Softgoal	S7	Produtividade Empresa
+
+
+Colaborador
+
+Goal		G4	Usar ConferenceControl 2.0
+Goal		G5	Estar registado
+Goal		G6	Participar em conferência (sessão estabelecida e terminada)
+Goal		G7	Aceder ao Serviço
+Goal		G8	Comunicar com colegas
+Softgoal	S8	Produtividade
+Softgoal	S9	Compatibilizar vida profissional/pessoal
+
+
+
+Team Leader
+
+Goal	G9	Controlar a sala de equipa (só entram aprovados)
+Softgoal	S10	Gestão eficiente de equipas
