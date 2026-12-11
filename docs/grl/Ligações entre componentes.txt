@@ -76,7 +76,3 @@ Team Leader
 Ligação			Origem → Destino
 Decomposição AND	G9 → T11, T12, T13
 Contribuição		G9 → S10 (+25)
-
-
-
-	

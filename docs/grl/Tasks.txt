@@ -21,5 +21,3 @@ Team Leader
 Task	T11	Abrir a sala de equipa
 Task	T12	Aceitar pedido (#)
 Task	T13	Rejeitar pedido (*)
-
-
