@@ -61,37 +61,47 @@ class kamailio:
             KSR.info("        From: " + KSR.pv.get("$fu") +
                               " To: " + KSR.pv.get("$tu") +"\n")
             
-            # A special destination with the objective of failing...
-            if (KSR.pv.get("$tu") == "sip:nobody@sipnet.a"):       # To-URI for failing
-                KSR.pv.sets("$ru", "sip:nobody@sipnet.alice:9999") # R-URI replacement to a new destination
-#                KSR.forward()      # Forwarding to the new R-URI
-                KSR.tm.t_on_failure("ksr_failure_route_INVITE")  # Definition of on_failure for INVITE
-                KSR.tm.t_relay()   # Forwarding using transaction mode to the new R-URI
-                return 1                
-
-            if (KSR.pv.get("$td") != local_domain): # Check if To domain is the local domain
-#                KSR.forward()      # Forwarding to a different network using statless mode
-                KSR.rr.record_route()  # Add Record-Route header
-                KSR.tm.t_relay()   # Forwarding using transaction mode
+            # ---- DoD2: chamada de voz entre utilizadores -----------------
+            # Max-Forwards: decrementa e evita ciclos (modulo maxfwd)
+            if (KSR.maxfwd.process_maxfwd(10) < 0):
+                KSR.sl.send_reply(483, "Too Many Hops")
                 return 1
 
-            if (KSR.pv.get("$td") == local_domain):  # Check if To domain is local
-                if (KSR.registrar.lookup("location") == 1):   # Check if registered
-                    KSR.info("  lookup changed R-URI to : " + KSR.pv.get("$ru") +"\n")
-#                    KSR.forward()       # Forwarding to UA contact using statless mode
-                    KSR.rr.record_route()  # Add Record-Route header
-                    KSR.tm.t_relay()   # Forwarding using transaction mode
-                    return 1
-                else:
-                    KSR.sl.send_reply(404, "Not found")
-                    return 1
-                
+            # re-INVITE (dentro de um dialogo: tem To-tag) -> segue o Route
+            if (KSR.pv.get("$tt")):
+                KSR.rr.loose_route()
+                KSR.tm.t_relay()
+                return 1
+
+            # Seguranca: so utilizadores acme.operador, e so para acme.operador
+            if (KSR.pv.get("$fd") != local_domain or KSR.pv.get("$td") != local_domain):
+                KSR.info("  DoD2: INVITE recusado (dominio) -> 403\n")
+                KSR.sl.send_reply(403, "Forbidden")
+                return 1
+
+            # Resposta depende do estado de registo do destinatario
+            if (KSR.registrar.lookup("location") == 1):                  # registado: R-URI passa a ser o Contact
+                KSR.info("  lookup changed R-URI to : " + KSR.pv.get("$ru") +"\n")
+                KSR.rr.record_route()                                    # Kamailio fica no caminho de ACK/BYE
+                KSR.tm.t_relay()                                         # Forwarding using transaction mode
+                return 1
+
+            KSR.info("  DoD2: destinatario nao registado -> 404\n")
+            KSR.tm.t_newtran()                                           # resposta stateful: o ACK do 404 e absorvido
+            KSR.tm.t_reply(404, "Not Found")
+            return 1
+            # ---------------------------------------------------------
+
         if (msg.Method == "ACK"):
             KSR.info("ACK R-URI: " + KSR.pv.get("$ru") + "\n")
-            KSR.rr.loose_route()  # In case there are Record-Route headers
-            KSR.registrar.lookup("location")
-            KSR.tm.t_relay()
-            return 1
+            # ---- DoD2 ----------------------------------------------------
+            if (KSR.rr.loose_route() > 0):        # ACK do 200 OK (dentro do dialogo, com Route)
+                KSR.tm.t_relay()
+                return 1
+            if (KSR.tm.t_check_trans() > 0):      # ACK de uma resposta negativa (ex.: 404) -> absorvido pelo tm
+                KSR.tm.t_relay()
+            return 1                              # ACK sem transacao: descarta (evita ciclos)
+            # ---------------------------------------------------------
 
         if (msg.Method == "BYE"):
             KSR.info("BYE R-URI: " + KSR.pv.get("$ru") + "\n")
