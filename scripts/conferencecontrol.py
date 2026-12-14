@@ -17,6 +17,19 @@ def is_registered():
     KSR.pv.sets("$ru", KSR.pv.get("$tu"))
     return KSR.registrar.lookup("location") == 1
 
+# ---- DoD3: sala comum --------------------------------------------------
+COMMON_ROOM = "common"                      # AoR da sala: sip:common@acme.operador
+
+def focus_uri():
+    """URI do servidor de conferencias (focus); configuravel por variavel de ambiente."""
+    return os.getenv("FOCUS_URI") or "sip:focus@focus:5070"
+
+def is_common_room():
+    """True se o R-URI e a sala comum (sip:common@<dominio local>)."""
+    return (KSR.pv.get("$rU") == COMMON_ROOM and
+            KSR.pv.get("$rd") == (os.getenv("SIP_DOMAIN") or ""))
+# ------------------------------------------------------------------------
+
 # Mandatory function - module initiation
 def mod_init():
     KSR.info("===== from Python mod init\n")
@@ -79,6 +92,24 @@ class kamailio:
                 KSR.sl.send_reply(403, "Forbidden")
                 return 1
 
+            # ---- DoD3: sala comum sip:common@acme.operador ---------------
+            # Chegou aqui: From e To sao de acme.operador (os restantes ja receberam 403).
+            # Qualquer utilizador do dominio entra; o INVITE segue para o servidor de conferencias.
+            if (is_common_room()):
+                KSR.info("  DoD3: sala comum -> " + focus_uri() + "\n")
+                KSR.pv.sets("$ru", focus_uri())                          # R-URI passa a ser o servidor de conferencias
+                # Focus do proprio dominio (ex.: terminal Twinkle registado): o R-URI passa a ser o seu Contact
+                if (KSR.pv.get("$rd") == local_domain and KSR.registrar.lookup("location") != 1):
+                    KSR.info("  DoD3: focus nao registado -> 503\n")
+                    KSR.tm.t_newtran()                                   # resposta stateful: o ACK do 503 e absorvido
+                    KSR.tm.t_reply(503, "Service Unavailable")
+                    return 1
+                KSR.rr.record_route()                                    # BYE/ACK desta sessao passam no Kamailio
+                KSR.tm.t_on_failure("ksr_failure_route_INVITE")          # focus indisponivel -> failure route
+                KSR.tm.t_relay()                                         # erro/timeout: o tm devolve a resposta ao UA
+                return 1
+            # ---------------------------------------------------------
+
             # Resposta depende do estado de registo do destinatario
             if (KSR.registrar.lookup("location") == 1):                  # registado: R-URI passa a ser o Contact
                 KSR.info("  lookup changed R-URI to : " + KSR.pv.get("$ru") +"\n")
@@ -105,6 +136,7 @@ class kamailio:
 
         if (msg.Method == "BYE"):
             KSR.info("BYE R-URI: " + KSR.pv.get("$ru") + "\n")
+            # DoD3: o BYE de quem sai da sala comum segue o Route (Record-Route do INVITE) ate ao focus
             KSR.rr.loose_route()    # In case there are Record-Route headers
             KSR.registrar.lookup("location")
             KSR.tm.t_relay()
@@ -136,4 +168,7 @@ class kamailio:
     # Special function for INVITE methods (on failure)
     def ksr_failure_route_INVITE(self, msg):
         KSR.info("===== INVITE failure route - from kamailio python script\n")
+        # DoD3: o tm reencaminha para o UA a resposta de erro (ex.: 408 se o focus nao responde).
+        # DoD5 (KPI Failed Conferences): contar aqui as tentativas falhadas.
+        KSR.info("      failure status: " + str(KSR.pv.get("$T_reply_code")) + "\n")
         return 1

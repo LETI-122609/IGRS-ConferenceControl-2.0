@@ -1,4 +1,3 @@
-
 services:
   kamailio_a:
     image: ghcr.io/kamailio/kamailio:6.0.3-focal
@@ -11,6 +10,7 @@ services:
     environment:
       - SIP_DOMAIN=acme.operador
       - WITH_DB=no
+      - FOCUS_URI=sip:leader@acme.operador   # DoD3: endereco do servidor de conferencias (focus)
     volumes:
       - ./scripts/app.cfg:/etc/kamailio/kamailio.cfg:ro
       - ./scripts/conferencecontrol.py:/etc/kamailio/app.py:ro
