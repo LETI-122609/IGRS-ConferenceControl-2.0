@@ -32,6 +32,22 @@ services:
     networks:
       - sipnet
     restart: unless-stopped
+  terminal_ze:
+    image: twinkle:igrs_2026
+    container_name: terminal_ze
+    hostname: sipnet.ze
+    volumes:
+      - ./config/Ze.cfg:/tmp/twinkle/Ze.cfg:ro
+      - ./config/twinkle_ze.sys:/tmp/twinkle/twinkle.sys:ro
+      - ./scripts_aux/.asoundrc:/root/.asoundrc:ro
+      - ./scripts_aux/start.sh:/root/start.sh:ro
+      - twinkle-ze:/root/.twinkle
+    environment:
+      - DISPLAY=host.docker.internal:0
+    entrypoint: ["sh", "/root/start.sh"]
+    networks:
+      - sipnet
+    restart: unless-stopped
 
   terminal_bob:
     image: twinkle:igrs_2026
@@ -86,3 +102,4 @@ volumes:
   twinkle-alice:
   twinkle-bob:
   twinkle-leader:
+  twinkle-ze:
