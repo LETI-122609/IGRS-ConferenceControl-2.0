@@ -10,12 +10,19 @@ services:
     environment:
       - SIP_DOMAIN=acme.operador
       - WITH_DB=no
-      - FOCUS_URI=sip:leader@acme.operador   # DoD3: endereco do servidor de conferencias (focus)
     volumes:
       - ./scripts/app.cfg:/etc/kamailio/kamailio.cfg:ro
       - ./scripts/conferencecontrol.py:/etc/kamailio/app.py:ro
     restart: unless-stopped
 
+  focus:
+    build: ./focus
+    container_name: focus
+    hostname: focus
+    networks:
+      - sipnet
+    restart: unless-stopped
+  
   terminal_alice:
     image: twinkle:igrs_2026
     container_name: terminal_alice

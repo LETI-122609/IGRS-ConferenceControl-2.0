@@ -95,18 +95,15 @@ class kamailio:
             # ---- DoD3: sala comum sip:common@acme.operador ---------------
             # Chegou aqui: From e To sao de acme.operador (os restantes ja receberam 403).
             # Qualquer utilizador do dominio entra; o INVITE segue para o servidor de conferencias.
+                
             if (is_common_room()):
                 KSR.info("  DoD3: sala comum -> " + focus_uri() + "\n")
                 KSR.pv.sets("$ru", focus_uri())                          # R-URI passa a ser o servidor de conferencias
-                # Focus do proprio dominio (ex.: terminal Twinkle registado): o R-URI passa a ser o seu Contact
-                if (KSR.pv.get("$rd") == local_domain and KSR.registrar.lookup("location") != 1):
-                    KSR.info("  DoD3: focus nao registado -> 503\n")
-                    KSR.tm.t_newtran()                                   # resposta stateful: o ACK do 503 e absorvido
-                    KSR.tm.t_reply(503, "Service Unavailable")
-                    return 1
                 KSR.rr.record_route()                                    # BYE/ACK desta sessao passam no Kamailio
-                KSR.tm.t_on_failure("ksr_failure_route_INVITE")          # focus indisponivel -> failure route
-                KSR.tm.t_relay()                                         # erro/timeout: o tm devolve a resposta ao UA
+                KSR.tm.t_on_failure("ksr_failure_route_INVITE")          # focus sem resposta -> failure route (408)
+                if (KSR.tm.t_relay() < 0):                               # focus nao resolve / contentor parado
+                    KSR.info("  DoD3: t_relay falhou -> 503\n")
+                    KSR.tm.t_reply(503, "Service Unavailable")
                 return 1
             # ---------------------------------------------------------
 
