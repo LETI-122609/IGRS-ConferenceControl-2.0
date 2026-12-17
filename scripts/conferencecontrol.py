@@ -1,0 +1,334 @@
+import sys
+import os
+import re
+import KSR as KSR
+
+# ---- DoD1: funcoes auxiliares ------------------------------------------
+def reg_expires():
+    """expires do REGISTER (parametro do Contact ou header Expires); None se nao indicado."""
+    m = re.search(r"expires=(\d+)", KSR.hdr.get("Contact") or "", re.I)
+    if m:
+        return int(m.group(1))
+    ex = (KSR.hdr.get("Expires") or "").strip()
+    return int(ex) if ex.isdigit() else None
+
+def is_registered():
+    """True se o AoR do To tem contactos em 'location' (altera o R-URI, o que nao afeta o save)."""
+    KSR.pv.sets("$ru", KSR.pv.get("$tu"))
+    return KSR.registrar.lookup("location") == 1
+
+# ---- DoD3: sala comum --------------------------------------------------
+COMMON_ROOM = "common"                      # AoR da sala: sip:common@acme.operador
+
+def focus_uri():
+    """URI do servidor de conferencias (focus); configuravel por variavel de ambiente."""
+    return os.getenv("FOCUS_URI") or "sip:focus@focus:5070"
+
+def is_common_room():
+    """True se o R-URI e a sala comum (sip:common@<dominio local>)."""
+    return (KSR.pv.get("$rU") == COMMON_ROOM and
+            KSR.pv.get("$rd") == (os.getenv("SIP_DOMAIN") or ""))
+# ------------------------------------------------------------------------
+
+# ---- DoD4: sala da equipa ----------------------------------------------
+TEAM_ROOM   = "team"                        # AoR da sala: sip:team@acme.operador
+LEADER_USER = "leader"                      # chefe de equipa: sip:leader@acme.operador
+
+def is_team_room():
+    return (KSR.pv.get("$rU") == TEAM_ROOM and
+            KSR.pv.get("$rd") == (os.getenv("SIP_DOMAIN") or ""))
+
+# Estado partilhado entre processos (htable, por pseudo-variaveis)
+def ht_gets(tbl, key):
+    v = KSR.pv.get("$sht(%s=>%s)" % (tbl, key))
+    return "" if v is None else str(v)
+
+def ht_sets(tbl, key, val):
+    KSR.pv.sets("$sht(%s=>%s)" % (tbl, key), val)
+
+def ht_geti(tbl, key):
+    try:
+        return int(KSR.pv.get("$sht(%s=>%s)" % (tbl, key)))
+    except (TypeError, ValueError):
+        return 0
+
+def ht_seti(tbl, key, val):
+    KSR.pv.seti("$sht(%s=>%s)" % (tbl, key), val)
+
+def ht_del(tbl, key):
+    KSR.pv.unset("$sht(%s=>%s)" % (tbl, key))
+
+def req_key(callid):
+    return re.sub(r"[^A-Za-z0-9_-]", "_", callid or "")
+
+def q_push(key):                            # fila de pedidos pendentes (o chefe decide o mais antigo)
+    q = ht_gets("sala", "queue")
+    ht_sets("sala", "queue", (q + "|" + key) if q else key)
+
+def q_pop():
+    parts = [x for x in ht_gets("sala", "queue").split("|") if x]
+    key = parts.pop(0) if parts else None
+    ht_sets("sala", "queue", "|".join(parts))
+    return key
+
+def notify_leader(aor):
+    """F9: MESSAGE do servico para o chefe com o AoR de quem quer entrar."""
+    KSR.pv.sets("$ru", "sip:%s@%s" % (LEADER_USER, os.getenv("SIP_DOMAIN") or ""))
+    if (KSR.registrar.lookup("location") != 1):                  # R-URI passa a ser o Contact do chefe
+        KSR.info("  DoD4: chefe nao registado, MESSAGE nao enviada\n")
+        return False
+    KSR.pv.sets("$uac_req(method)", "MESSAGE")
+    KSR.pv.sets("$uac_req(ruri)",   KSR.pv.get("$ru"))
+    KSR.pv.sets("$uac_req(furi)",   "sip:%s@%s" % (TEAM_ROOM, os.getenv("SIP_DOMAIN") or ""))
+    KSR.pv.sets("$uac_req(turi)",   "sip:%s@%s" % (LEADER_USER, os.getenv("SIP_DOMAIN") or ""))
+    KSR.pv.sets("$uac_req(hdrs)",   "Content-Type: text/plain\r\n")
+    KSR.pv.sets("$uac_req(body)",   "%s quer aceder a sala da equipa. Responde # para aceitar ou * para rejeitar." % aor)
+    KSR.uac.uac_req_send()
+    return True
+
+# Mandatory function - module initiation
+def mod_init():
+    KSR.info("===== from Python mod init\n")
+    return kamailio()
+
+class kamailio:
+    # Mandatory function - Kamailio class initiation
+    def __init__(self):
+        KSR.info('===== kamailio.__init__\n')
+
+    # Mandatory function - Kamailio subprocesses
+    def child_init(self, rank):
+        KSR.info('===== kamailio.child_init(%d)\n' % rank)
+        return 0
+
+    # Function called for REQUEST messages received 
+    def ksr_request_route(self, msg):
+        # Get the local domain value 
+        local_domain = os.getenv("SIP_DOMAIN") or ""        
+
+        # Working as a Registrar server
+        if  (msg.Method == "REGISTER"):
+            KSR.info("REGISTER R-URI: " + KSR.pv.get("$ru") + "\n")      # Obtaining values via Pseudo-variables (pv)
+            KSR.info("            To: " + KSR.pv.get("$tu") +
+                           " Contact: " + KSR.hdr.get("Contact") +"\n")  # Obtaining values via message header fields
+
+            # ---- DoD1 ----------------------------------------------------
+            if (KSR.pv.get("$td") != local_domain):                      # dominio do To nao e acme.operador
+                KSR.sl.send_reply(403, "Forbidden")
+                return 1
+            if (reg_expires() == 0 and not is_registered()):             # deregisto de quem nao esta registado
+                KSR.sl.send_reply(404, "Not Found")
+                return 1
+            # ---------------------------------------------------------
+
+            KSR.registrar.save('location', 0)                            # Calling Kamailio "registrar" module (200 OK)
+            return 1
+
+        # Working as a Redirect server
+        if (msg.Method == "INVITE"):                      
+            KSR.info("INVITE R-URI: " + KSR.pv.get("$ru") + "\n")
+            KSR.info("        From: " + KSR.pv.get("$fu") +
+                              " To: " + KSR.pv.get("$tu") +"\n")
+            
+            # ---- DoD2: chamada de voz entre utilizadores -----------------
+            # Max-Forwards: decrementa e evita ciclos (modulo maxfwd)
+            if (KSR.maxfwd.process_maxfwd(10) < 0):
+                KSR.sl.send_reply(483, "Too Many Hops")
+                return 1
+
+            # re-INVITE (dentro de um dialogo: tem To-tag) -> segue o Route
+            if (KSR.pv.get("$tt")):
+                KSR.rr.loose_route()
+                KSR.tm.t_relay()
+                return 1
+
+            # Seguranca: so utilizadores acme.operador, e so para acme.operador
+            if (KSR.pv.get("$fd") != local_domain or KSR.pv.get("$td") != local_domain):
+                KSR.info("  DoD2: INVITE recusado (dominio) -> 403\n")
+                KSR.sl.send_reply(403, "Forbidden")
+                return 1
+
+            # ---- DoD3: sala comum sip:common@acme.operador ---------------
+            # Chegou aqui: From e To sao de acme.operador (os restantes ja receberam 403).
+            # Qualquer utilizador do dominio entra; o INVITE segue para o servidor de conferencias.
+                
+            if (is_common_room()):
+                KSR.info("  DoD3: sala comum -> " + focus_uri() + "\n")
+                KSR.pv.sets("$ru", focus_uri())                          # R-URI passa a ser o servidor de conferencias
+                KSR.rr.record_route()                                    # BYE/ACK desta sessao passam no Kamailio
+                KSR.tm.t_on_failure("ksr_failure_route_INVITE")          # focus sem resposta -> failure route (408)
+                if (KSR.tm.t_relay() < 0):                               # focus nao resolve / contentor parado
+                    KSR.info("  DoD3: t_relay falhou -> 503\n")
+                    KSR.tm.t_reply(503, "Service Unavailable")
+                return 1
+            # ---------------------------------------------------------
+                        
+            # ---- DoD4: sala da equipa sip:team@acme.operador -------------
+            # From e To sao de acme.operador (os restantes ja receberam 403).
+            if (is_team_room()):
+                return self.invite_team(local_domain)
+            
+            # Resposta depende do estado de registo do destinatario
+            if (KSR.registrar.lookup("location") == 1):                  # registado: R-URI passa a ser o Contact
+                KSR.info("  lookup changed R-URI to : " + KSR.pv.get("$ru") +"\n")
+                KSR.rr.record_route()                                    # Kamailio fica no caminho de ACK/BYE
+                KSR.tm.t_relay()                                         # Forwarding using transaction mode
+                return 1
+
+            KSR.info("  DoD2: destinatario nao registado -> 404\n")
+            KSR.tm.t_newtran()                                           # resposta stateful: o ACK do 404 e absorvido
+            KSR.tm.t_reply(404, "Not Found")
+            return 1
+            # ---------------------------------------------------------
+
+        if (msg.Method == "ACK"):
+            KSR.info("ACK R-URI: " + KSR.pv.get("$ru") + "\n")
+            # ---- DoD2 ----------------------------------------------------
+            if (KSR.rr.loose_route() > 0):        # ACK do 200 OK (dentro do dialogo, com Route)
+                KSR.tm.t_relay()
+                return 1
+            if (KSR.tm.t_check_trans() > 0):      # ACK de uma resposta negativa (ex.: 404) -> absorvido pelo tm
+                KSR.tm.t_relay()
+            return 1                              # ACK sem transacao: descarta (evita ciclos)
+            # ---------------------------------------------------------
+
+        if (msg.Method == "BYE"):
+            KSR.info("BYE R-URI: " + KSR.pv.get("$ru") + "\n")
+            # DoD3: o BYE de quem sai da sala comum segue o Route (Record-Route do INVITE) ate ao focus
+            KSR.rr.loose_route()    # In case there are Record-Route headers
+            KSR.registrar.lookup("location")
+            KSR.tm.t_on_reply("ksr_onreply_route_FOCUS")                 # DoD4: BYE do chefe fecha a sala
+            KSR.tm.t_relay()
+            return 1
+
+        if (msg.Method == "CANCEL"):
+            KSR.info("CANCEL R-URI: " + KSR.pv.get("$ru") + "\n")
+            KSR.rr.loose_route()    # In case there are Record-Route headers
+            KSR.registrar.lookup("location")
+            KSR.tm.t_relay()
+            return 1
+
+        # ---- DoD4: o chefe responde # (aceita) ou * (rejeita) por MESSAGE ----
+        if (msg.Method == "MESSAGE"):
+            KSR.info("MESSAGE R-URI: " + KSR.pv.get("$ru") + " From: " + KSR.pv.get("$fu") + "\n")
+            if (KSR.pv.get("$fd") != local_domain):
+                KSR.sl.send_reply(403, "Forbidden")
+                return 1
+            if (is_team_room() and KSR.pv.get("$fU") == LEADER_USER):
+                return self.leader_decision()
+            KSR.sl.send_reply(403, "Forbidden")                          # restantes MESSAGE nao sao servico
+            return 1
+
+        # If this part is reached then Method is not allowed
+        KSR.sl.send_reply(403, "Forbiden method")
+        return 1
+
+    # Function called for REPLY messages received
+    def ksr_reply_route(self, msg):
+        KSR.info("===== response - from kamailio python script\n")
+        KSR.info("      Status is:"+ str(KSR.pv.get("$rs")) + "\n")
+        return 1
+
+    # Function called for messages sent/transit
+    def ksr_onsend_route(self, msg):
+        KSR.info("===== onsend route - from kamailio python script\n")
+        KSR.info("      %s\n" %(msg.Type))
+        return 1
+
+    # Special function for INVITE methods (on failure)
+    def ksr_failure_route_INVITE(self, msg):
+        KSR.info("===== INVITE failure route - from kamailio python script\n")
+        # DoD3: o tm reencaminha para o UA a resposta de erro (ex.: 408 se o focus nao responde).
+        # DoD5 (KPI Failed Conferences): contar aqui as tentativas falhadas.
+        KSR.info("      failure status: " + str(KSR.pv.get("$T_reply_code")) + "\n")
+        return 1
+
+        # ---- DoD4 -----------------------------------------------------------------
+    def relay_team_to_focus(self):
+        KSR.pv.sets("$ru", focus_uri())
+        KSR.rr.record_route()
+        KSR.tm.t_on_reply("ksr_onreply_route_FOCUS")                     # 200 do chefe abre a sala
+        KSR.tm.t_on_failure("ksr_failure_route_INVITE")
+        if (KSR.tm.t_relay() < 0):
+            KSR.info("  DoD4: t_relay falhou -> 503\n")
+            KSR.tm.t_reply(503, "Service Unavailable")
+        return 1
+
+    def invite_team(self, local_domain):
+        # F1: o chefe "abre" a sala -> INVITE para o Focus
+        if (KSR.pv.get("$fU") == LEADER_USER):
+            KSR.info("  DoD4: chefe -> Focus\n")
+            return self.relay_team_to_focus()
+
+        # Sala ainda fechada -> servico temporariamente indisponivel
+        if (ht_geti("sala", "team_open") == 0):
+            KSR.info("  DoD4: sala fechada -> 480\n")
+            if (KSR.tm.t_newtran() < 0):
+                return 1
+            KSR.tm.t_reply(480, "Temporarily Unavailable")
+            return 1
+
+        # Sala aberta -> pedido pendente da aprovacao do chefe
+        aor = KSR.pv.get("$fu")
+        key = req_key(KSR.pv.get("$ci"))
+        if (KSR.tm.t_newtran() < 0):                                     # retransmissao do INVITE
+            return 1
+        KSR.tm.t_reply(180, "Ringing")                                   # F8: pedido pendente
+        KSR.tmx.t_suspend()                                              # o INVITE fica em espera
+        idx = KSR.pv.get("$T(id_index)")
+        lab = KSR.pv.get("$T(id_label)")
+        KSR.info("  DoD4: pedido pendente de %s (suspenso idx=%s label=%s)\n" % (aor, idx, lab))
+        ht_sets("pend", key, "%s:%s:%s" % (idx, lab, aor))
+        q_push(key)
+        notify_leader(aor)                                               # F9
+        return 1
+
+    def leader_decision(self):
+        body = (KSR.pv.get("$rb") or "").strip()                         # F11
+        if (body not in ("#", "*")):
+            KSR.info("  DoD4: resposta do chefe invalida: '%s'\n" % body)
+            KSR.sl.send_reply(400, "Bad Request")
+            return 1
+        KSR.sl.send_reply(200, "OK")                                     # F12
+        key = q_pop()                                                    # o chefe decide o pedido mais antigo
+        if (key is None):
+            KSR.info("  DoD4: nao ha pedidos pendentes\n")
+            return 1
+        val = ht_gets("pend", key)
+        ht_del("pend", key)
+        try:
+            idx, lab, aor = val.split(":", 2)
+            idx, lab = int(idx), int(lab)
+        except ValueError:
+            KSR.info("  DoD4: pedido pendente expirou (%s)\n" % key)
+            return 1
+        route = "ksr_route_TEAM_CONTINUE" if body == "#" else "ksr_route_TEAM_REJECT"
+        KSR.info("  DoD4: chefe respondeu '%s' a %s -> %s\n" % (body, aor, route))
+        KSR.tmx.t_continue(idx, lab, route)
+        return 1
+
+    # Correm sobre o INVITE original da utilizadora (retomado pelo t_continue)
+    def ksr_route_TEAM_CONTINUE(self, msg):                              # F13: chefe aceitou (#)
+        return self.relay_team_to_focus()
+
+    def ksr_route_TEAM_REJECT(self, msg):                                # F13': chefe rejeitou (*)
+        KSR.tm.t_reply(603, "Decline")
+        return 1
+
+    # Respostas do Focus: o 200 ao INVITE do chefe abre a sala; o 200 ao BYE do chefe fecha-a
+    def ksr_onreply_route_FOCUS(self, msg):
+        try:
+            rs = int(KSR.pv.get("$rs") or 0)
+        except (TypeError, ValueError):
+            rs = 0
+        if (rs != 200 or KSR.pv.get("$tU") != TEAM_ROOM or KSR.pv.get("$fU") != LEADER_USER):
+            return 1
+        rm = KSR.pv.get("$rm")
+        if (rm == "INVITE"):
+            ht_seti("sala", "team_open", 1)
+            KSR.info("  DoD4: sala da equipa ABERTA\n")
+        elif (rm == "BYE"):
+            ht_seti("sala", "team_open", 0)
+            ht_sets("sala", "queue", "")
+            KSR.info("  DoD4: sala da equipa FECHADA\n")
+        return 1

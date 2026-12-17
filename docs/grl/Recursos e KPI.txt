@@ -1,0 +1,16 @@
+Operador ACME
+
+KPI Indicator	K1	Total Conferences
+KPI Indicator	K2	Failed Conferences
+KPI Indicator	K3	Forbidden
+Resource	R1	DB de registos
+Resource	R2	Servidor de conferências (focus)
+Resource	R3	Servidor SIP acme.operator (Kamalio)
+Resource	R4	Interface gNMI
+
+
+
+Colaborador
+
+Resource	R5	Terminal com ligação
+Resourse	R6	Assinatura válida
