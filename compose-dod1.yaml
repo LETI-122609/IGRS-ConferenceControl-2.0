@@ -13,6 +13,7 @@ services:
     volumes:
       - ./scripts/app.cfg:/etc/kamailio/kamailio.cfg:ro
       - ./scripts/conferencecontrol.py:/etc/kamailio/app.py:ro
+      - kpi-data:/data                  # DoD5: KPIs persistentes (SQLite)
     restart: unless-stopped
 
   focus:
@@ -22,7 +23,41 @@ services:
     networks:
       - sipnet
     restart: unless-stopped
-  
+
+  gnmi_target:                          # DoD5: servidor gNMI dos KPIs (ao estilo do lab8)
+    image: pyang:igrs_2026              # imagem do lab8 (docker build -t pyang:igrs_2026 -f pyang.dockerfile .)
+    container_name: gnmi_target
+    hostname: gnmi
+    volumes:
+      - ./gnmi/entrypoint.sh:/entrypoint.sh:ro
+      - ./gnmi/proto/gnmi/gnmi.proto:/yang/proto/gnmi/gnmi.proto:ro
+      - ./gnmi/proto/gnmi_ext/gnmi_ext.proto:/yang/proto/gnmi_ext/gnmi_ext.proto:ro
+      - ./gnmi/gnmi_target.py:/yang/gnmi_target.py:ro
+      - ./yang/conference-control.yang:/yang/conference-control.yang:ro
+      - kpi-data:/data
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+    command: ["python", "-u", "/yang/gnmi_target.py"]
+    ports:
+      - "57400:57400"
+    networks:
+      - sipnet
+    depends_on:
+      - kamailio_a
+    restart: unless-stopped
+
+  gnmi_client:                          # DoD5: cliente gNMI (so corre a pedido)
+    image: pyang:igrs_2026
+    container_name: gnmi_client
+    profiles: ["tools"]
+    volumes:
+      - ./gnmi/entrypoint.sh:/entrypoint.sh:ro
+      - ./gnmi/proto/gnmi/gnmi.proto:/yang/proto/gnmi/gnmi.proto:ro
+      - ./gnmi/proto/gnmi_ext/gnmi_ext.proto:/yang/proto/gnmi_ext/gnmi_ext.proto:ro
+      - ./gnmi/kpi_client.py:/yang/kpi_client.py:ro
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+    networks:
+      - sipnet
+
   terminal_alice:
     image: twinkle:igrs_2026
     container_name: terminal_alice
@@ -39,6 +74,7 @@ services:
     networks:
       - sipnet
     restart: unless-stopped
+  
   terminal_ze:
     image: twinkle:igrs_2026
     container_name: terminal_ze
@@ -110,3 +146,4 @@ volumes:
   twinkle-bob:
   twinkle-leader:
   twinkle-ze:
+  kpi-data:

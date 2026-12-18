@@ -1,0 +1,29 @@
+module conference-control {
+  yang-version 1.1;
+  namespace "urn:acme:conference-control";
+  prefix cc;
+
+  organization "ACME";
+  description "KPIs do servico ConferenceControl 2.0";
+  revision 2026-12-10 { description "Versao inicial"; }
+
+  grouping kpi-counters {
+    leaf total-conferences  { type uint64; description "Conferencias efetuadas (1.o participante de uma sala)"; }
+    leaf failed-attempts    { type uint64; description "Tentativas falhadas: Focus indisponivel (timeout/5xx)"; }
+    leaf forbidden-attempts { type uint64; description "Pedidos recusados com 403"; }
+    leaf rejected-by-leader { type uint64; description "Pedidos recusados pelo chefe de equipa"; }
+  }
+
+  container kpis {
+    config false;
+    container persistent {
+      description "Guardados na BD (SQLite); sobrevivem a reinicios";
+      uses kpi-counters;
+    }
+    container volatile {
+      description "Guardados em memoria (htable); voltam a zero no reinicio";
+      uses kpi-counters;
+      leaf active-conferences { type uint32; description "Salas com pelo menos um participante"; }
+    }
+  }
+}

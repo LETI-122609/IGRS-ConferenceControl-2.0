@@ -1,6 +1,7 @@
 import sys
 import os
 import re
+import sqlite3
 import KSR as KSR
 
 # ---- DoD1: funcoes auxiliares ------------------------------------------
@@ -16,6 +17,14 @@ def is_registered():
     """True se o AoR do To tem contactos em 'location' (altera o R-URI, o que nao afeta o save)."""
     KSR.pv.sets("$ru", KSR.pv.get("$tu"))
     return KSR.registrar.lookup("location") == 1
+
+def caller_is_registered():
+    """Verifica o registo do utilizador que iniciou a chamada (From), sem alterar o destino."""
+    original_ruri = KSR.pv.get("$ru")
+    KSR.pv.sets("$ru", KSR.pv.get("$fu"))
+    registered = (KSR.registrar.lookup("location") == 1)
+    KSR.pv.sets("$ru", original_ruri)
+    return registered
 
 # ---- DoD3: sala comum --------------------------------------------------
 COMMON_ROOM = "common"                      # AoR da sala: sip:common@acme.operador
@@ -86,6 +95,59 @@ def notify_leader(aor):
     KSR.uac.uac_req_send()
     return True
 
+# ---- DoD5: KPIs ---------------------------------------------------------
+KPI_DB    = "/data/kpi.db"                  # KPIs persistentes (volume partilhado com o gNMI target)
+KPI_NAMES = ("total_conferences", "failed_attempts", "forbidden_attempts", "rejected_by_leader")
+ROOMS     = (COMMON_ROOM, TEAM_ROOM)
+
+def ht_add(tbl, key, delta):
+    v = max(0, ht_geti(tbl, key) + delta)   # nao e atomico entre processos (ok para o laboratorio)
+    ht_seti(tbl, key, v)
+    return v
+
+def ht_exists(tbl, key):
+    return KSR.pv.get("$sht(%s=>%s)" % (tbl, key)) not in (None, "")
+
+def kpi_init():
+    """Uma vez por arranque: volateis a zero (htable e tabela kpi_volatile); tabela persistente criada se nao existir."""
+    for n in KPI_NAMES + ("active_conferences",):
+        ht_seti("kpi", n, 0)
+    try:
+        c = sqlite3.connect(KPI_DB, timeout=5)
+        c.execute("CREATE TABLE IF NOT EXISTS kpi (name TEXT PRIMARY KEY, value INTEGER NOT NULL)")
+        c.execute("CREATE TABLE IF NOT EXISTS kpi_volatile (name TEXT PRIMARY KEY, value INTEGER NOT NULL)")
+        for n in KPI_NAMES:
+            c.execute("INSERT OR IGNORE INTO kpi VALUES (?, 0)", (n,))               # persistente: mantem o valor
+        for n in KPI_NAMES + ("active_conferences",):
+            c.execute("INSERT OR REPLACE INTO kpi_volatile VALUES (?, 0)", (n,))      # volatil: zero a cada arranque
+        c.commit(); c.close()
+    except Exception as e:
+        KSR.err("[KPI] erro a criar a BD: %s\n" % e)
+
+def vol_sync(c, name):
+    """Copia o valor volatil (htable) para a tabela lida pelo gNMI target (a htable continua a ser a fonte)."""
+    c.execute("INSERT OR REPLACE INTO kpi_volatile VALUES (?, ?)", (name, ht_geti("kpi", name)))
+
+def kpi_inc(name):
+    ht_add("kpi", name, 1)                  # volatil (htable)
+    try:
+        c = sqlite3.connect(KPI_DB, timeout=5)
+        c.execute("UPDATE kpi SET value = value + 1 WHERE name = ?", (name,))   # persistente (SQLite)
+        vol_sync(c, name)                                                       # espelho do volatil para o gNMI
+        c.commit(); c.close()
+    except Exception as e:
+        KSR.err("[KPI] erro a atualizar a BD: %s\n" % e)
+    KSR.info("[KPI] %s +1 (volatil=%d)\n" % (name, ht_geti("kpi", name)))
+
+def active_add(delta):
+    ht_add("kpi", "active_conferences", delta)
+    try:
+        c = sqlite3.connect(KPI_DB, timeout=5)
+        vol_sync(c, "active_conferences")
+        c.commit(); c.close()
+    except Exception as e:
+        KSR.err("[KPI] erro a atualizar a BD: %s\n" % e)
+
 # Mandatory function - module initiation
 def mod_init():
     KSR.info("===== from Python mod init\n")
@@ -99,6 +161,8 @@ class kamailio:
     # Mandatory function - Kamailio subprocesses
     def child_init(self, rank):
         KSR.info('===== kamailio.child_init(%d)\n' % rank)
+        if rank == 1:                                                    # DoD5: so um processo inicializa os KPIs
+            kpi_init()
         return 0
 
     # Function called for REQUEST messages received 
@@ -145,6 +209,17 @@ class kamailio:
             # Seguranca: so utilizadores acme.operador, e so para acme.operador
             if (KSR.pv.get("$fd") != local_domain or KSR.pv.get("$td") != local_domain):
                 KSR.info("  DoD2: INVITE recusado (dominio) -> 403\n")
+                if (KSR.pv.get("$rd") == local_domain and KSR.pv.get("$rU") in ROOMS):
+                    kpi_inc("forbidden_attempts")
+                KSR.sl.send_reply(403, "Forbidden")
+                return 1
+
+            # Seguranca: qualquer chamada nova exige que o utilizador de origem
+            # (From) esteja registado, incluindo chamadas normais e acesso as salas.
+            if (not caller_is_registered()):
+                KSR.info("  INVITE recusado: utilizador de origem nao registado -> 403\n")
+                if (KSR.pv.get("$rU") in ROOMS):
+                    kpi_inc("forbidden_attempts")
                 KSR.sl.send_reply(403, "Forbidden")
                 return 1
 
@@ -156,9 +231,11 @@ class kamailio:
                 KSR.info("  DoD3: sala comum -> " + focus_uri() + "\n")
                 KSR.pv.sets("$ru", focus_uri())                          # R-URI passa a ser o servidor de conferencias
                 KSR.rr.record_route()                                    # BYE/ACK desta sessao passam no Kamailio
+                KSR.tm.t_on_reply("ksr_onreply_route_FOCUS")             # DoD5: conta as conferencias
                 KSR.tm.t_on_failure("ksr_failure_route_INVITE")          # focus sem resposta -> failure route (408)
                 if (KSR.tm.t_relay() < 0):                               # focus nao resolve / contentor parado
                     KSR.info("  DoD3: t_relay falhou -> 503\n")
+                    kpi_inc("failed_attempts")                           # DoD5: cenario B
                     KSR.tm.t_reply(503, "Service Unavailable")
                 return 1
             # ---------------------------------------------------------
@@ -238,9 +315,19 @@ class kamailio:
     # Special function for INVITE methods (on failure)
     def ksr_failure_route_INVITE(self, msg):
         KSR.info("===== INVITE failure route - from kamailio python script\n")
-        # DoD3: o tm reencaminha para o UA a resposta de erro (ex.: 408 se o focus nao responde).
-        # DoD5 (KPI Failed Conferences): contar aqui as tentativas falhadas.
         KSR.info("      failure status: " + str(KSR.pv.get("$T_reply_code")) + "\n")
+        # ---- DoD5: Focus sem resposta (408) ou com erro 5xx -> failed-attempts +1 e 503 ao utilizador ----
+        try:
+            code = int(KSR.pv.get("$T_reply_code") or 0)
+        except (TypeError, ValueError):
+            code = 0
+        if (KSR.pv.get("$tU") in ROOMS and (code == 408 or code >= 500)):
+            kpi_inc("failed_attempts")
+            try:
+                KSR.hdr.append_to_reply("Retry-After: 30\r\n")
+            except Exception:
+                pass
+            KSR.tm.t_reply(503, "Service Unavailable")
         return 1
 
         # ---- DoD4 -----------------------------------------------------------------
@@ -251,6 +338,7 @@ class kamailio:
         KSR.tm.t_on_failure("ksr_failure_route_INVITE")
         if (KSR.tm.t_relay() < 0):
             KSR.info("  DoD4: t_relay falhou -> 503\n")
+            kpi_inc("failed_attempts")
             KSR.tm.t_reply(503, "Service Unavailable")
         return 1
 
@@ -312,23 +400,42 @@ class kamailio:
         return self.relay_team_to_focus()
 
     def ksr_route_TEAM_REJECT(self, msg):                                # F13': chefe rejeitou (*)
+        kpi_inc("rejected_by_leader")                                    # DoD5
         KSR.tm.t_reply(603, "Decline")
         return 1
 
-    # Respostas do Focus: o 200 ao INVITE do chefe abre a sala; o 200 ao BYE do chefe fecha-a
+        # Respostas 200 do Focus (INVITE e BYE das salas):
+    #   DoD4: o 200 ao INVITE do chefe abre a sala; o 200 ao BYE do chefe fecha-a
+    #   DoD5: conta conferencias (1.o participante) e conferencias ativas (ultimo a sair)
     def ksr_onreply_route_FOCUS(self, msg):
         try:
             rs = int(KSR.pv.get("$rs") or 0)
         except (TypeError, ValueError):
             rs = 0
-        if (rs != 200 or KSR.pv.get("$tU") != TEAM_ROOM or KSR.pv.get("$fU") != LEADER_USER):
+        if (rs != 200):
             return 1
-        rm = KSR.pv.get("$rm")
+        to_u, from_u = KSR.pv.get("$tU"), KSR.pv.get("$fU")
+        room = to_u if to_u in ROOMS else (from_u if from_u in ROOMS else None)   # BYE iniciado pelo Focus tem From/To trocados
+        if (room is None):
+            return 1
+        rm  = KSR.pv.get("$rm")
+        key = req_key(KSR.pv.get("$ci"))                                 # um dialogo por participante
         if (rm == "INVITE"):
-            ht_seti("sala", "team_open", 1)
-            KSR.info("  DoD4: sala da equipa ABERTA\n")
+            if (room == TEAM_ROOM and from_u == LEADER_USER):
+                ht_seti("sala", "team_open", 1)
+                KSR.info("  DoD4: sala da equipa ABERTA\n")
+            if (not ht_exists("dlg", key)):                              # ignora retransmissoes do 200
+                ht_seti("dlg", key, 1)
+                if (ht_add("sala", "part_" + room, 1) == 1):             # 1.o participante da sala
+                    kpi_inc("total_conferences")
+                    active_add(1)
         elif (rm == "BYE"):
-            ht_seti("sala", "team_open", 0)
-            ht_sets("sala", "queue", "")
-            KSR.info("  DoD4: sala da equipa FECHADA\n")
+            if (room == TEAM_ROOM and to_u == TEAM_ROOM and from_u == LEADER_USER):
+                ht_seti("sala", "team_open", 0)
+                ht_sets("sala", "queue", "")
+                KSR.info("  DoD4: sala da equipa FECHADA\n")
+            if (ht_exists("dlg", key)):
+                ht_del("dlg", key)
+                if (ht_add("sala", "part_" + room, -1) == 0):            # saiu o ultimo participante
+                    active_add(-1)
         return 1
