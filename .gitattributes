@@ -4,4 +4,6 @@
 *.cfg  text eol=lf
 *.xml  text eol=lf
 *.yang text eol=lf
+*.sys text eol=lf
+.asoundrc text eol=lf
 Dockerfile text eol=lf
