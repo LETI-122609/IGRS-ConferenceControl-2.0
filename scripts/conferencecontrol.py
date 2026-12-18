@@ -148,6 +148,7 @@ def active_add(delta):
     except Exception as e:
         KSR.err("[KPI] erro a atualizar a BD: %s\n" % e)
 
+<<<<<<< HEAD
 # ---- DoD6: validacao por PIN (variante PIN) ----------------------------
 PIN_SERVICE = "validar"                     # MESSAGE para sip:validar@acme.operador
 PIN_CODE    = "0000"                        # PIN de todos os utilizadores (simplificacao do enunciado)
@@ -169,6 +170,8 @@ def is_validated():
     return ht_gets("validados", pin_key(KSR.pv.get("$fU"), KSR.pv.get("$fd"))) != ""
 # ------------------------------------------------------------------------
 
+=======
+>>>>>>> origin/main
 # Mandatory function - module initiation
 def mod_init():
     KSR.info("===== from Python mod init\n")
@@ -206,11 +209,14 @@ class kamailio:
                 return 1
             # ---------------------------------------------------------
 
+<<<<<<< HEAD
             # ---- DoD6: o deregisto retira a validacao por PIN ------------
             if (reg_expires() == 0):
                 ht_del("validados", pin_key(KSR.pv.get("$tU"), KSR.pv.get("$td")))
             # ---------------------------------------------------------
 
+=======
+>>>>>>> origin/main
             KSR.registrar.save('location', 0)                            # Calling Kamailio "registrar" module (200 OK)
             return 1
 
@@ -232,6 +238,7 @@ class kamailio:
                 KSR.tm.t_relay()
                 return 1
 
+<<<<<<< HEAD
             # ---- DoD6: variante PIN -> o acesso as salas exige validacao por PIN
             #      (em vez de dominio/registo). Variante dominio: comportamento DoD2-DoD5.
             if (access_mode() == "pin" and (is_common_room() or is_team_room())):
@@ -258,6 +265,24 @@ class kamailio:
                         kpi_inc("forbidden_attempts")
                     KSR.sl.send_reply(403, "Forbidden")
                     return 1
+=======
+            # Seguranca: so utilizadores acme.operador, e so para acme.operador
+            if (KSR.pv.get("$fd") != local_domain or KSR.pv.get("$td") != local_domain):
+                KSR.info("  DoD2: INVITE recusado (dominio) -> 403\n")
+                if (KSR.pv.get("$rd") == local_domain and KSR.pv.get("$rU") in ROOMS):
+                    kpi_inc("forbidden_attempts")
+                KSR.sl.send_reply(403, "Forbidden")
+                return 1
+
+            # Seguranca: qualquer chamada nova exige que o utilizador de origem
+            # (From) esteja registado, incluindo chamadas normais e acesso as salas.
+            if (not caller_is_registered()):
+                KSR.info("  INVITE recusado: utilizador de origem nao registado -> 403\n")
+                if (KSR.pv.get("$rU") in ROOMS):
+                    kpi_inc("forbidden_attempts")
+                KSR.sl.send_reply(403, "Forbidden")
+                return 1
+>>>>>>> origin/main
 
             # ---- DoD3: sala comum sip:common@acme.operador ---------------
             # Chegou aqui: From e To sao de acme.operador (os restantes ja receberam 403).
@@ -324,9 +349,12 @@ class kamailio:
         # ---- DoD4: o chefe responde # (aceita) ou * (rejeita) por MESSAGE ----
         if (msg.Method == "MESSAGE"):
             KSR.info("MESSAGE R-URI: " + KSR.pv.get("$ru") + " From: " + KSR.pv.get("$fu") + "\n")
+<<<<<<< HEAD
             # ---- DoD6: PIN enviado por MESSAGE para sip:validar@acme.operador ----
             if (is_pin_service()):
                 return self.pin_validate(local_domain)
+=======
+>>>>>>> origin/main
             if (KSR.pv.get("$fd") != local_domain):
                 KSR.sl.send_reply(403, "Forbidden")
                 return 1
@@ -383,7 +411,11 @@ class kamailio:
 
     def invite_team(self, local_domain):
         # F1: o chefe "abre" a sala -> INVITE para o Focus
+<<<<<<< HEAD
         if (KSR.pv.get("$fU") == LEADER_USER and KSR.pv.get("$fd") == local_domain):
+=======
+        if (KSR.pv.get("$fU") == LEADER_USER):
+>>>>>>> origin/main
             KSR.info("  DoD4: chefe -> Focus\n")
             return self.relay_team_to_focus()
 
@@ -460,7 +492,11 @@ class kamailio:
         rm  = KSR.pv.get("$rm")
         key = req_key(KSR.pv.get("$ci"))                                 # um dialogo por participante
         if (rm == "INVITE"):
+<<<<<<< HEAD
             if (room == TEAM_ROOM and from_u == LEADER_USER and KSR.pv.get("$fd") == (os.getenv("SIP_DOMAIN") or "")):
+=======
+            if (room == TEAM_ROOM and from_u == LEADER_USER):
+>>>>>>> origin/main
                 ht_seti("sala", "team_open", 1)
                 KSR.info("  DoD4: sala da equipa ABERTA\n")
             if (not ht_exists("dlg", key)):                              # ignora retransmissoes do 200
@@ -469,7 +505,11 @@ class kamailio:
                     kpi_inc("total_conferences")
                     active_add(1)
         elif (rm == "BYE"):
+<<<<<<< HEAD
             if (room == TEAM_ROOM and to_u == TEAM_ROOM and from_u == LEADER_USER and KSR.pv.get("$fd") == (os.getenv("SIP_DOMAIN") or "")):
+=======
+            if (room == TEAM_ROOM and to_u == TEAM_ROOM and from_u == LEADER_USER):
+>>>>>>> origin/main
                 ht_seti("sala", "team_open", 0)
                 ht_sets("sala", "queue", "")
                 KSR.info("  DoD4: sala da equipa FECHADA\n")
@@ -477,6 +517,7 @@ class kamailio:
                 ht_del("dlg", key)
                 if (ht_add("sala", "part_" + room, -1) == 0):            # saiu o ultimo participante
                     active_add(-1)
+<<<<<<< HEAD
         return 1
 
     # ---- DoD6: validacao por PIN ------------------------------------------------
@@ -494,4 +535,6 @@ class kamailio:
         else:
             KSR.info("  DoD6: PIN errado de %s@%s -> 403\n" % (user, dom))
             KSR.sl.send_reply(403, "Forbidden")                          # F4
+=======
+>>>>>>> origin/main
         return 1
