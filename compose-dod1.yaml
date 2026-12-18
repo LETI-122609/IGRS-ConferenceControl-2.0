@@ -10,6 +10,10 @@ services:
     environment:
       - SIP_DOMAIN=acme.operador
       - WITH_DB=no
+<<<<<<< HEAD
+      - ACCESS_MODE=${ACCESS_MODE:-domain}   # DoD6: domain (por omissao) ou pin
+=======
+>>>>>>> origin/main
     volumes:
       - ./scripts/app.cfg:/etc/kamailio/kamailio.cfg:ro
       - ./scripts/conferencecontrol.py:/etc/kamailio/app.py:ro
@@ -146,4 +150,8 @@ volumes:
   twinkle-bob:
   twinkle-leader:
   twinkle-ze:
+<<<<<<< HEAD
   kpi-data:
+=======
+  kpi-data:
+>>>>>>> origin/main
