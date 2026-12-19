@@ -242,15 +242,23 @@ class kamailio:
                     KSR.sl.send_reply(403, "Forbidden")
                     return 1
             else:
-                # Seguranca: so utilizadores acme.operador, e so para acme.operador
-                if (KSR.pv.get("$fd") != local_domain or KSR.pv.get("$td") != local_domain):
-                    KSR.info("  DoD2: INVITE recusado (dominio) -> 403\n")
+                # Chamada normal entre utilizadores (DoD2): o destino tem de ser do dominio local.
+                if (KSR.pv.get("$td") != local_domain):
+                    KSR.info("  DoD2: INVITE recusado (destino fora do dominio) -> 403\n")
                     KSR.sl.send_reply(403, "Forbidden")
                     return 1
 
-                # Seguranca: qualquer chamada nova exige que o utilizador de origem esteja registado.
-                if (not caller_is_registered()):
-                    KSR.info("  INVITE recusado: utilizador de origem nao registado -> 403\n")
+                if (KSR.pv.get("$fd") == local_domain):
+                    # origem do dominio: tem de estar registada
+                    if (not caller_is_registered()):
+                        KSR.info("  INVITE recusado: utilizador de origem nao registado -> 403\n")
+                        KSR.sl.send_reply(403, "Forbidden")
+                        return 1
+                elif (is_validated()):
+                    # DoD6: origem fora do dominio mas validada por PIN -> acesso geral ao servico
+                    KSR.info("  DoD6: " + KSR.pv.get("$fu") + " validado por PIN -> chamada permitida\n")
+                else:
+                    KSR.info("  DoD2: INVITE recusado (origem fora do dominio, sem PIN) -> 403\n")
                     KSR.sl.send_reply(403, "Forbidden")
                     return 1
 
