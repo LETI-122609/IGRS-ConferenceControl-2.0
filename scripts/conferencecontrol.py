@@ -461,7 +461,7 @@ class kamailio:
         if (room is None):
             return 1
         rm  = KSR.pv.get("$rm")
-        key = req_key(KSR.pv.get("$ci"))                                 # um dialogo por participante
+        key = req_key(KSR.pv.get("$ci"))                                 # um diálogo por participante
         if (rm == "INVITE"):
             if (room == TEAM_ROOM and from_u == LEADER_USER and KSR.pv.get("$fd") == (os.getenv("SIP_DOMAIN") or "")):
                 ht_seti("sala", "team_open", 1)
@@ -478,7 +478,7 @@ class kamailio:
                 KSR.info("  DoD4: sala da equipa FECHADA\n")
             if (ht_exists("dlg", key)):
                 ht_del("dlg", key)
-                if (ht_add("sala", "part_" + room, -1) == 0):            # saiu o ultimo participante
+                if (ht_add("sala", "part_" + room, -1) == 0):         # saiu o ultimo participante
                     active_add(-1)
         return 1
 
