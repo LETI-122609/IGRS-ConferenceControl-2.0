@@ -80,6 +80,14 @@ def q_pop():
     ht_sets("sala", "queue", "|".join(parts))
     return key
 
+def dtmf_digit():
+    """Digito de um SIP INFO: application/dtmf-relay ('Signal=#') ou application/dtmf ('#')."""
+    body = (KSR.pv.get("$rb") or "").strip()
+    m = re.search(r"Signal\s*=\s*([0-9A-D#*])", body, re.I)
+    if m:
+        return m.group(1)
+    return body if len(body) == 1 else None
+
 def notify_leader(aor):
     """F9: MESSAGE do servico para o chefe com o AoR de quem quer entrar."""
     KSR.pv.sets("$ru", "sip:%s@%s" % (LEADER_USER, os.getenv("SIP_DOMAIN") or ""))
@@ -91,7 +99,7 @@ def notify_leader(aor):
     KSR.pv.sets("$uac_req(furi)",   "sip:%s@%s" % (TEAM_ROOM, os.getenv("SIP_DOMAIN") or ""))
     KSR.pv.sets("$uac_req(turi)",   "sip:%s@%s" % (LEADER_USER, os.getenv("SIP_DOMAIN") or ""))
     KSR.pv.sets("$uac_req(hdrs)",   "Content-Type: text/plain\r\n")
-    KSR.pv.sets("$uac_req(body)",   "%s quer aceder a sala da equipa. Responde # para aceitar ou * para rejeitar." % aor)
+    KSR.pv.sets("$uac_req(body)",   "%s quer aceder a sala da equipa. Prime # no teclado para aceitar ou * para rejeitar." % aor)
     KSR.uac.uac_req_send()
     return True
 
@@ -324,7 +332,22 @@ class kamailio:
             KSR.tm.t_relay()
             return 1
 
-        # ---- DoD4: o chefe responde # (aceita) ou * (rejeita) por MESSAGE ----
+        # ---- DoD4: o chefe prime # (aceita) ou * (rejeita) no teclado (SIP INFO / DTMF) ----
+        if (msg.Method == "INFO"):
+            KSR.info("INFO R-URI: " + KSR.pv.get("$ru") + " From: " + KSR.pv.get("$fu") + "\n")
+            if (KSR.pv.get("$fd") == local_domain and KSR.pv.get("$fU") == LEADER_USER
+                    and KSR.pv.get("$tU") == TEAM_ROOM):
+                KSR.sl.send_reply(200, "OK")                             # o INFO do chefe e consumido aqui
+                digit = dtmf_digit()
+                if (digit in ("#", "*")):
+                    return self.leader_decision(digit)
+                KSR.info("  DoD4: tecla ignorada: '%s'\n" % digit)
+                return 1
+            # INFO de outros participantes: segue dentro do dialogo ate ao focus
+            KSR.rr.loose_route()
+            KSR.tm.t_relay()
+            return 1
+
         if (msg.Method == "MESSAGE"):
             KSR.info("MESSAGE R-URI: " + KSR.pv.get("$ru") + " From: " + KSR.pv.get("$fu") + "\n")
             # ---- DoD6: PIN enviado por MESSAGE para sip:validar@acme.operador ----
@@ -333,8 +356,6 @@ class kamailio:
             if (KSR.pv.get("$fd") != local_domain):
                 KSR.sl.send_reply(403, "Forbidden")
                 return 1
-            if (is_team_room() and KSR.pv.get("$fU") == LEADER_USER):
-                return self.leader_decision()
             KSR.sl.send_reply(403, "Forbidden")                          # restantes MESSAGE nao sao servico
             return 1
 
@@ -413,13 +434,7 @@ class kamailio:
         notify_leader(aor)                                               # F9
         return 1
 
-    def leader_decision(self):
-        body = (KSR.pv.get("$rb") or "").strip()                         # F11
-        if (body not in ("#", "*")):
-            KSR.info("  DoD4: resposta do chefe invalida: '%s'\n" % body)
-            KSR.sl.send_reply(400, "Bad Request")
-            return 1
-        KSR.sl.send_reply(200, "OK")                                     # F12
+    def leader_decision(self, body):
         key = q_pop()                                                    # o chefe decide o pedido mais antigo
         if (key is None):
             KSR.info("  DoD4: nao ha pedidos pendentes\n")
