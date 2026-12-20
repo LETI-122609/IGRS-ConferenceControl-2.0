@@ -10,33 +10,33 @@ O sistema pretende permitir a gestão de conferências, participantes e salas, b
 
 Os principais objetivos do projeto são:
 
-Desenvolver uma infraestrutura de comunicação baseada em SIP.
+- Desenvolver uma infraestrutura de comunicação baseada em SIP.
 
-Implementar mecanismos de gestão e controlo de conferências.
+- Implementar mecanismos de gestão e controlo de conferências.
 
-Permitir a criação e gestão de salas de conferência.
+- Permitir a criação e gestão de salas de conferência.
 
-Permitir a entrada e saída de participantes.
+- Permitir a entrada e saída de participantes.
 
-Implementar mecanismos de monitorização e gestão dos serviços.
+- Implementar mecanismos de monitorização e gestão dos serviços.
 
-Garantir a comunicação entre os diferentes componentes do sistema.
+- Garantir a comunicação entre os diferentes componentes do sistema.
 
 ## 3. Tecnologias e Ferramentas
 
 As tecnologias e ferramentas utilizadas no desenvolvimento do projeto incluem:
 
-Kamailio – Servidor SIP.
+- Kamailio – Servidor SIP.
 
-Python – Desenvolvimento e implementação de funcionalidades.
+- Python – Desenvolvimento e implementação de funcionalidades.
 
-Docker – Criação e gestão dos ambientes de execução.
+- Docker – Criação e gestão dos ambientes de execução.
 
-Docker Compose – Orquestração dos contentores.
+- Docker Compose – Orquestração dos contentores.
 
-Git e GitHub – Controlo de versões e colaboração.
+- Git e GitHub – Controlo de versões e colaboração.
 
-SIP – Protocolo de comunicação.
+- SIP – Protocolo de comunicação.
 
 ## 4. Equipa de Desenvolvimento
 
