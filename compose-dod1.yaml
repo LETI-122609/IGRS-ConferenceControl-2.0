@@ -38,7 +38,7 @@ services:
     entrypoint: ["/bin/sh", "/entrypoint.sh"]
     command: ["python", "-u", "/yang/gnmi_target.py"]
     ports:
-      - "57400:57400"
+      - "58000:57400"
     networks:
       - sipnet
     depends_on:
